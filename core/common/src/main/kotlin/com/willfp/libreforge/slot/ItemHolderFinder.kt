@@ -98,6 +98,7 @@ abstract class ItemHolderFinder<T : Holder> {
             slot === SlotTypeChestplate -> entity.equipment?.chestplate
             slot === SlotTypeLeggings -> entity.equipment?.leggings
             slot === SlotTypeBoots -> entity.equipment?.boots
+            slot is NumericSlotType -> (entity as? Player)?.inventory?.getItem(slot.slot)
             else -> {
                 for (customItem in slot.getItems(entity)) {
                     appendItemHolders(customItem, slot, destination)

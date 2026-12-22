@@ -11,6 +11,7 @@ import com.willfp.libreforge.effects.arguments.EffectArgumentList
 import com.willfp.libreforge.effects.events.EffectDisableEvent
 import com.willfp.libreforge.effects.events.EffectEnableEvent
 import com.willfp.libreforge.filters.FilterList
+import com.willfp.libreforge.integrations.mythicmobs.HitBridge
 import com.willfp.libreforge.mutators.MutatorList
 import com.willfp.libreforge.triggers.DispatchedTrigger
 import org.bukkit.Bukkit
@@ -75,6 +76,9 @@ class ChainElement<T> internal constructor(
     override fun doTrigger(trigger: DispatchedTrigger) =
         effect.trigger(trigger, this)
 
-    override fun shouldTrigger(trigger: DispatchedTrigger): Boolean =
-        effect.shouldTrigger(trigger, this)
+    override fun shouldTrigger(trigger: DispatchedTrigger): Boolean {
+        if (!effect.shouldTrigger(trigger, this)) return false
+        if (effect.id != "damage_multiplier" || trigger.trigger.id != "take_mythic_damage" || !HitBridge.active) return true
+        return !HitBridge.replayed(trigger, uuid)
+    }
 }

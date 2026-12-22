@@ -13,6 +13,7 @@ object MythicMobsIntegration : LoadableIntegration {
         Effects.register(EffectCastMythicSkill)
         Effects.register(EffectMythicTelekinesis)
         Triggers.register(TriggerTakeMythicDamage)
+        HitBridge.connect(plugin)
     }
 
     override fun getPluginName(): String {

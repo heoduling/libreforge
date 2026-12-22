@@ -1,18 +1,22 @@
 package com.willfp.libreforge.effects.templates
 
 import com.willfp.eco.core.config.interfaces.Config
+import com.willfp.libreforge.BonusHealthReplacement
 import com.willfp.libreforge.Dispatcher
 import com.willfp.libreforge.NoCompileData
+import com.willfp.libreforge.PlayerBonusHealth
 import com.willfp.libreforge.ProvidedHolder
 import com.willfp.libreforge.SchedulerHelper
 import com.willfp.libreforge.effects.Effect
 import com.willfp.libreforge.effects.Identifiers
+import com.willfp.libreforge.effects.impl.EffectBonusHealth
 import com.willfp.libreforge.get
 import com.willfp.libreforge.plugin
 import org.bukkit.attribute.Attribute
 import org.bukkit.attribute.AttributeInstance
 import org.bukkit.attribute.AttributeModifier
 import org.bukkit.entity.LivingEntity
+import org.bukkit.entity.Player
 import org.bukkit.inventory.EquipmentSlotGroup
 
 abstract class AttributeEffect(
@@ -49,11 +53,16 @@ abstract class AttributeEffect(
             return
         }
 
-        SchedulerHelper.runTask(plugin, entity, Runnable {
+        val mutation = Runnable {
             val instance = entity.getAttribute(attribute) ?: return@Runnable
             val modifierName = "libreforge:${this.id} - ${identifiers.key.key} (${holder.holder.id})"
 
-            instance.clean(modifierName, identifiers)
+            val health = entity is Player && id == "bonus_health" && this === EffectBonusHealth
+            if (health) {
+                if (!PlayerBonusHealth.canReplace(instance, identifiers.key)) return@Runnable
+            } else {
+                instance.clean(modifierName, identifiers)
+            }
 
             val modifier = attributeModifier(
                 identifiers,
@@ -64,7 +73,9 @@ abstract class AttributeEffect(
 
             instance.removeModifier(modifier)
             instance.addModifier(modifier)
-        })
+        }
+        if (id == "bonus_health" && BonusHealthReplacement.collect(this, entity, mutation)) return
+        SchedulerHelper.runTask(plugin, entity, mutation)
     }
 
     override fun onDisable(dispatcher: Dispatcher<*>, identifiers: Identifiers, holder: ProvidedHolder) {
@@ -76,10 +87,14 @@ abstract class AttributeEffect(
 
         val modifierName = "libreforge:${this.id} - ${identifiers.key.key} (${holder.holder.id})"
 
-        SchedulerHelper.runTask(plugin, entity, Runnable {
+        val mutation = Runnable {
             val instance = entity.getAttribute(attribute) ?: return@Runnable
 
-            instance.clean(modifierName, identifiers)
+            if (entity is Player && id == "bonus_health" && this === EffectBonusHealth) {
+                if (!PlayerBonusHealth.canReplace(instance, identifiers.key)) return@Runnable
+            } else {
+                instance.clean(modifierName, identifiers)
+            }
 
             instance.removeModifier(
                 attributeModifier(
@@ -89,7 +104,9 @@ abstract class AttributeEffect(
                     operation
                 )
             )
-        })
+        }
+        if (id == "bonus_health" && BonusHealthReplacement.collect(this, entity, mutation)) return
+        SchedulerHelper.runTask(plugin, entity, mutation)
 
         // Run on next tick to prevent constraining to the lower value during reloads.
         SchedulerHelper.runTaskLater(plugin, entity, Runnable {

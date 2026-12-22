@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 // Supplying mapped core symbols includes the optional adapter. Ordinary builds keep Bukkit scanning.
 val nativeEquipmentCore = providers.gradleProperty("nativeEquipmentCore")
 if (nativeEquipmentCore.isPresent) {
@@ -46,6 +48,14 @@ dependencies {
     compileOnly("net.momirealms:custom-crops:3.6.29")
     compileOnly("net.momirealms:custom-fishing:2.3.20")
     compileOnly("io.lumine:Mythic:5.11.1")
+    // Compile against the -14 contract only. MythicMobs supplies the runtime class.
+    val skillHitApi = rootProject.file("lib/skillhit/api-v1.jar")
+    val apiDigest = MessageDigest.getInstance("SHA-256").digest(skillHitApi.readBytes())
+    check(apiDigest.joinToString("") { "%02x".format(it) } ==
+        "2efa12d0fabe21446564bc311bb40851211ae8b3a08b777ca732560c0853aa48") {
+        "Unexpected SkillHit API in $skillHitApi"
+    }
+    compileOnly(files(skillHitApi))
     compileOnly("io.lumine:LumineUtils:1.21-SNAPSHOT")
     compileOnly("net.citizensnpcs:citizens-main:2.0.41-SNAPSHOT") {
         exclude(group = "net.byteflux", module = "libby-bukkit")

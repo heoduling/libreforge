@@ -176,6 +176,7 @@ class LibreforgeSpigotPlugin : EcoPlugin() {
     }
 
     override fun handleDisable() {
+        com.willfp.libreforge.integrations.mythicmobs.HitBridge.disconnect(this)
         shutdownLrcdbThread()
         TriggerTridentHit.clearSnapshots()
         TriggerTridentAttack.clearSnapshots()

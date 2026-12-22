@@ -6,6 +6,7 @@ import com.willfp.libreforge.ProvidedHolder
 import com.willfp.libreforge.conditions.ConditionList
 import com.willfp.libreforge.effects.arguments.EffectArgumentList
 import com.willfp.libreforge.filters.FilterList
+import com.willfp.libreforge.integrations.mythicmobs.HitBridge
 import com.willfp.libreforge.mutators.MutatorList
 import com.willfp.libreforge.triggers.DispatchedTrigger
 import com.willfp.libreforge.triggers.PotentiallyTriggerable
@@ -57,6 +58,15 @@ class EffectBlock internal constructor(
 
     override fun canBeTriggeredBy(trigger: Trigger) =
         trigger in triggers
+
+    // Direct blocks delegate to the leaf. Only a single multiplier can own a whole
+    // group attempt. A mixed group may still need to run its other effects.
+    override fun shouldTrigger(trigger: DispatchedTrigger): Boolean {
+        if (arguments.isEmpty() || trigger.trigger.id != "take_mythic_damage" || !HitBridge.active) return true
+        if (effects.size != 1 || effects[0].effect.id != "damage_multiplier") return true
+        // The block and the leaf have independent, stable UUIDs.
+        return !HitBridge.replayed(trigger, uuid)
+    }
 
     override fun doTrigger(trigger: DispatchedTrigger) =
         effects.trigger(trigger)

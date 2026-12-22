@@ -39,6 +39,14 @@ object EffectDataFixer : Listener {
         val player = event.player
         val dispatcher = player.toDispatcher()
 
+        // Inspect equipment before quit listeners discard titles, potions or equipment state.
+        // A provider failure must not skip normal effect and cache cleanup.
+        try {
+            PlayerBonusHealth.reconcileExisting(player)
+        } catch (e: Exception) {
+            plugin.logger.log(java.util.logging.Level.WARNING, "Could not check bonus_health on quit", e)
+        }
+
         for ((effect, holder) in dispatcher.providedActiveEffects) {
             effect.disable(dispatcher, holder)
         }
@@ -73,7 +81,21 @@ object EffectDataFixer : Listener {
         dispatcher.updateHolders()
 
         SchedulerHelper.runTask(plugin, player) {
-            dispatcher.updateEffects()
+            if (!player.isOnline || !player.isValid || player.isDead) return@runTask
+            if (PlayerBonusHealth.hasSavedBonus(player)) {
+                dispatcher.forceRefreshHolders()
+                // Normal removals own keys from this scan. Only discard saved surplus
+                // that belongs to neither this scan nor a newer equipment update.
+                val enabled = PlayerBonusHealth.count(dispatcher.providedActiveEffects)
+                SchedulerHelper.runTask(plugin, player) {
+                    if (player.isValid && player.isOnline && !player.isDead) {
+                        val current = PlayerBonusHealth.count(dispatcher.providedActiveEffects)
+                        PlayerBonusHealth.afterJoin(player, maxOf(enabled, current))
+                    }
+                }
+            } else {
+                dispatcher.updateEffects()
+            }
         }
     }
 
