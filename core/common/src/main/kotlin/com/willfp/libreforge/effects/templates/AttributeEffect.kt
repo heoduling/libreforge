@@ -1,6 +1,7 @@
 package com.willfp.libreforge.effects.templates
 
 import com.willfp.eco.core.config.interfaces.Config
+import com.willfp.libreforge.BonusHealthReplacement
 import com.willfp.libreforge.Dispatcher
 import com.willfp.libreforge.NoCompileData
 import com.willfp.libreforge.ProvidedHolder
@@ -49,7 +50,7 @@ abstract class AttributeEffect(
             return
         }
 
-        SchedulerHelper.runTask(plugin, entity, Runnable {
+        val mutation = Runnable {
             val instance = entity.getAttribute(attribute) ?: return@Runnable
             val modifierName = "libreforge:${this.id} - ${identifiers.key.key} (${holder.holder.id})"
 
@@ -64,7 +65,9 @@ abstract class AttributeEffect(
 
             instance.removeModifier(modifier)
             instance.addModifier(modifier)
-        })
+        }
+        if (id == "bonus_health" && BonusHealthReplacement.collect(this, entity, mutation)) return
+        SchedulerHelper.runTask(plugin, entity, mutation)
     }
 
     override fun onDisable(dispatcher: Dispatcher<*>, identifiers: Identifiers, holder: ProvidedHolder) {
@@ -76,7 +79,7 @@ abstract class AttributeEffect(
 
         val modifierName = "libreforge:${this.id} - ${identifiers.key.key} (${holder.holder.id})"
 
-        SchedulerHelper.runTask(plugin, entity, Runnable {
+        val mutation = Runnable {
             val instance = entity.getAttribute(attribute) ?: return@Runnable
 
             instance.clean(modifierName, identifiers)
@@ -89,7 +92,9 @@ abstract class AttributeEffect(
                     operation
                 )
             )
-        })
+        }
+        if (id == "bonus_health" && BonusHealthReplacement.collect(this, entity, mutation)) return
+        SchedulerHelper.runTask(plugin, entity, mutation)
 
         // Run on next tick to prevent constraining to the lower value during reloads.
         SchedulerHelper.runTaskLater(plugin, entity, Runnable {

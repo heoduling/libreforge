@@ -496,12 +496,17 @@ fun Dispatcher<*>.updateEffects() {
     val added = (after without before).sorted()
     val removed = (before without after).sorted()
 
-    for ((effect, holder) in removed) {
-        effect.disable(this, holder)
-    }
+    val replacement = BonusHealthReplacement.begin(this, removed, added)
+    try {
+        for ((effect, holder) in removed) {
+            effect.disable(this, holder)
+        }
 
-    for ((effect, holder) in added) {
-        effect.enable(this, holder)
+        for ((effect, holder) in added) {
+            effect.enable(this, holder)
+        }
+    } finally {
+        replacement?.finish()
     }
 
     // Reloading is now done by disabling all, then enabling all. Effect#reload is deprecated.
