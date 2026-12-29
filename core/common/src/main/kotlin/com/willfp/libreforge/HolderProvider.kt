@@ -312,6 +312,13 @@ private val holderCache = Caffeine.newBuilder()
     .expireAfterWrite(4, TimeUnit.SECONDS)
     .build<UUID, Collection<ProvidedHolder>>()
 
+// Quit already disabled the player's effects. Read current sources without publishing
+// a new holder state or sending a second round of holder enable/disable events.
+internal fun Dispatcher<*>.effectsForHealthSave(): List<ProvidedEffectBlock> {
+    refreshFunctions.forEach { it.value(this) }
+    return providers.flatMap { it.value.provide(this) }.getProvidedActiveEffects(this)
+}
+
 private fun Dispatcher<*>.computeHolders(): Collection<ProvidedHolder> {
     if (this is EntityDispatcher && this.dispatcher !is Player && !refreshSettings.entitiesEnabled) {
         return emptyList()

@@ -60,6 +60,12 @@ object EffectDataFixer : Listener {
         transientMetadataKeys.forEach { player.removeMetadata(it, plugin) }
     }
 
+    // The core saves immediately after this event, before any next-tick removals.
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun reconcileHealthOnQuit(event: PlayerQuitEvent) {
+        PlayerBonusHealth.beforeSave(event.player)
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     fun scanOnJoin(event: PlayerJoinEvent) {
         val player = event.player
@@ -73,7 +79,18 @@ object EffectDataFixer : Listener {
         dispatcher.updateHolders()
 
         SchedulerHelper.runTask(plugin, player) {
-            dispatcher.updateEffects()
+            if (!player.isOnline || !player.isValid || player.isDead) return@runTask
+            if (PlayerBonusHealth.hasSavedBonus(player)) {
+                dispatcher.forceRefreshHolders()
+                // Run after the ordinary enable tasks. Never clamp against an intermediate limit.
+                SchedulerHelper.runTask(plugin, player) {
+                    if (player.isValid && player.isOnline && !player.isDead) {
+                        PlayerBonusHealth.afterJoin(player, dispatcher.providedActiveEffects)
+                    }
+                }
+            } else {
+                dispatcher.updateEffects()
+            }
         }
     }
 
