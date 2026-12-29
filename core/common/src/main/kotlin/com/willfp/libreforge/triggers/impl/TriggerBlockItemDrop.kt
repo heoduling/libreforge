@@ -150,34 +150,33 @@ object TriggerBlockItemDrop : Trigger("block_item_drop") {
     }
 
     private class RewardSource(val entity: Item, val type: Material, val xp: Int) {
-        var queued = false
+        var handedOff = false
         fun present(event: BlockDropItemEvent): Boolean =
             event.items.any { it === entity } && entity.itemStack.type == type
     }
-    private class Rewards(val sources: List<RewardSource>, val added: List<ItemStack>, val addedXp: Int) {
-        var claimed = false
-    }
+    private class Rewards(val sources: List<RewardSource>, val added: List<ItemStack>, val addedXp: Int)
 
     // A break position or player id can be reused within a tick. Match only
     // this synchronous drop event, and never retain an entry during delivery.
     private val pendingRewards = ConcurrentHashMap<BlockDropItemEvent, Rewards>()
 
-    @EventHandler(priority = EventPriority.NORMAL)
-    fun checkRemoved(event: BlockDropItemEvent) {
-        if (event.items.isEmpty() && pendingRewards[event]?.sources?.isNotEmpty() == true) {
-            pendingRewards.remove(event)
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH)
+    // All HIGH collectors have run, but their MONITOR callbacks have not yet
+    // consumed the reservations. An empty list alone proves nothing.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun checkPickup(event: BlockDropItemEvent) {
-        // FX can reserve all original items at HIGH for delivery at MONITOR.
-        if (event.items.isEmpty()) pendingRewards[event]?.claimed = true
+        val sources = pendingRewards[event]?.sources ?: return
+        if (sources.all { source -> source.handedOff || event.items.any { it === source.entity } }) return
+
+        FxBlockClaims.read(event, sources.singleOrNull()?.entity) { entity, type ->
+            sources.firstOrNull { it.entity === entity && it.type == type }?.handedOff = true
+        }
     }
 
     internal fun beforeQueue(event: BlockDropItemEvent) {
         val rewards = pendingRewards[event] ?: return
-        for (source in rewards.sources) source.queued = source.present(event)
+        for (source in rewards.sources) {
+            if (source.present(event)) source.handedOff = true
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -188,7 +187,7 @@ object TriggerBlockItemDrop : Trigger("block_item_drop") {
         var xp = rewards.addedXp
         var accepted = rewards.sources.isEmpty()
         for (source in rewards.sources) {
-            if (rewards.claimed || source.queued || source.present(event)) {
+            if (source.handedOff || source.present(event)) {
                 accepted = true
                 xp += source.xp
             }

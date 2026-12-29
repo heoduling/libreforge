@@ -92,6 +92,9 @@ object EffectTelekinesis : Effect<NoCompileData>("telekinesis") {
         for (i in listeners.indices.reversed()) {
             val listener = listeners[i]
             if (listener.priority == EventPriority.MONITOR) continue
+            // Our HIGHEST receipt check only reads reservations. It must not
+            // disable batching when Bukkit registers it after this collector.
+            if (listener.listener === TriggerBlockItemDrop) continue
             if (listener.listener !== this) return
             break
         }
