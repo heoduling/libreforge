@@ -13,10 +13,12 @@ import com.willfp.libreforge.arguments
 import com.willfp.libreforge.effects.Effect
 import com.willfp.libreforge.effects.Identifiers
 import com.willfp.libreforge.plugin
+import com.willfp.libreforge.triggers.impl.TriggerBlockItemDrop
 import io.lumine.mythic.bukkit.MythicBukkit
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.entity.Projectile
 import org.bukkit.entity.Tameable
@@ -68,23 +70,39 @@ object EffectTelekinesis : Effect<NoCompileData>("telekinesis") {
         TelekinesisUtils.registerTest { players[it.uniqueId]?.isNotEmpty() ?: false }
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    // A stack-only queue cannot carry the original entity's pickup rules or tags.
+    // Vanilla block drops on Paper start with a ten-tick pickup delay.
+    private fun Item.requiresOriginalEntity(): Boolean =
+        owner != null || thrower != null || pickupDelay != 10 || !canPlayerPickup() ||
+            !canMobPickup() || !willAge() || isInvulnerable || isGlowing || !hasGravity() ||
+            !persistentDataContainer.isEmpty || customName() != null || scoreboardTags.isNotEmpty()
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun handle(event: BlockDropItemEvent) {
+        val items = event.items
+        if (items.isEmpty()) return // Already collected, removed or reserved by another plugin.
+
         val player = event.player
-        val block = event.block
-
         if (!plugin.configYml.getBool("effects.telekinesis.always-process-blocks")
-            && !TelekinesisUtils.testPlayer(player)) {
-            return
+            && !TelekinesisUtils.testPlayer(player)) return
+
+        // Another HIGHEST listener can still clear, replace or veto the list. In
+        // that case leave it to the server rather than extracting it prematurely.
+        val listeners = event.handlers.registeredListeners
+        for (i in listeners.indices.reversed()) {
+            val listener = listeners[i]
+            if (listener.priority == EventPriority.MONITOR) continue
+            if (listener.listener !== this) return
+            break
         }
 
-        if (!AntigriefManager.canBreakBlock(player, block)) {
-            return
-        }
+        if (items.any { it.requiresOriginalEntity() }) return
+        val block = event.block
+        if (!AntigriefManager.canBreakBlock(player, block)) return
 
-        val drops = event.items.map { it.itemStack }
-        event.items.clear()
-
+        val drops = items.map { it.itemStack }
+        TriggerBlockItemDrop.beforeQueue(event)
+        items.clear()
         DropQueue(player)
             .setLocation(block.location)
             .addItems(drops)

@@ -19,6 +19,8 @@ import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.Container
 import org.bukkit.block.data.BlockData
+import org.bukkit.entity.Item
+import org.bukkit.inventory.ItemStack
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.block.BlockDropItemEvent
@@ -135,27 +137,70 @@ object TriggerBlockItemDrop : Trigger("block_item_drop") {
             item.setItemStack(stack)
         }
 
-        // Drops added by effects (e.g. drop_item with add_to_drops) have no backing
-        // item entity, so the loop above can't emit them. Push them through a
-        // DropQueue (telekinesis-aware). These stacks already have their modifiers
-        // applied in place by the `dropResults` read above, so we must NOT read
-        // editableEvent.items again here or modifiers would be applied twice.
-        val addedStacks = remainingDrops.filter { stack ->
-            itemEntityToStack.values.none { it === stack }
-        }
-        if (addedStacks.isNotEmpty()) {
-            DropQueue(player)
-                .setLocation(block.location)
-                .addItems(addedStacks)
-                .push()
-        }
+        // Reading editableEvent.items twice would reapply smelting and fortune.
+        val added = remainingDrops.filter { stack -> itemEntityToStack.values.none { it === stack } }
+        if (added.isEmpty() && dropResults.none { it.xp > 0 }) return
 
-        val totalXP = dropResults.sumOf { it.xp }
-        if (totalXP > 0) {
-            DropQueue(player)
-                .setLocation(block.location)
-                .addXP(totalXP)
-                .push()
+        val sources = event.items.map { item ->
+            val stack = itemEntityToStack.getValue(item)
+            RewardSource(item, stack.type, dropResults.firstOrNull { it.item === stack }?.xp ?: 0)
+        }
+        val addedXp = dropResults.sumOf { result -> if (added.any { it === result.item }) result.xp else 0 }
+        pendingRewards[event] = Rewards(sources, added, addedXp)
+    }
+
+    private class RewardSource(val entity: Item, val type: Material, val xp: Int) {
+        var queued = false
+        fun present(event: BlockDropItemEvent): Boolean =
+            event.items.any { it === entity } && entity.itemStack.type == type
+    }
+    private class Rewards(val sources: List<RewardSource>, val added: List<ItemStack>, val addedXp: Int) {
+        var claimed = false
+    }
+
+    // A break position or player id can be reused within a tick. Match only
+    // this synchronous drop event, and never retain an entry during delivery.
+    private val pendingRewards = ConcurrentHashMap<BlockDropItemEvent, Rewards>()
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    fun checkRemoved(event: BlockDropItemEvent) {
+        if (event.items.isEmpty() && pendingRewards[event]?.sources?.isNotEmpty() == true) {
+            pendingRewards.remove(event)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    fun checkPickup(event: BlockDropItemEvent) {
+        // FX can reserve all original items at HIGH for delivery at MONITOR.
+        if (event.items.isEmpty()) pendingRewards[event]?.claimed = true
+    }
+
+    internal fun beforeQueue(event: BlockDropItemEvent) {
+        val rewards = pendingRewards[event] ?: return
+        for (source in rewards.sources) source.queued = source.present(event)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun finishRewards(event: BlockDropItemEvent) {
+        val rewards = pendingRewards.remove(event) ?: return
+        if (event.isCancelled) return
+
+        var xp = rewards.addedXp
+        var accepted = rewards.sources.isEmpty()
+        for (source in rewards.sources) {
+            if (rewards.claimed || source.queued || source.present(event)) {
+                accepted = true
+                xp += source.xp
+            }
+        }
+        if (!accepted) return
+
+        // Keep the separate eco queue pushes and mending/XP listeners intact.
+        if (rewards.added.isNotEmpty()) {
+            DropQueue(event.player).setLocation(event.block.location).addItems(rewards.added).push()
+        }
+        if (xp > 0) {
+            DropQueue(event.player).setLocation(event.block.location).addXP(xp).push()
         }
     }
 
