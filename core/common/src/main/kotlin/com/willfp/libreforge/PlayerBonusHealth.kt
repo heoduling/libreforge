@@ -36,16 +36,15 @@ internal object PlayerBonusHealth {
     fun hasSavedBonus(player: Player): Boolean =
         player.getAttribute(Attribute.MAX_HEALTH)?.modifiers?.any { it.index() != null } == true
 
-    // Snapshot current providers, not the last poll. Keep valid bonuses persistent so
-    // a fully equipped player can load with health above the vanilla base, even without eco's fix.
-    fun beforeSave(player: Player) {
+    // At quit read live equipment. Online, only renumber the surviving sources.
+    fun reconcileExisting(player: Player, retained: List<ProvidedEffectBlock>? = null) {
         val attribute = player.getAttribute(Attribute.MAX_HEALTH) ?: return
         val saved = attribute.modifiers.mapNotNull { mod -> mod.index()?.let { it to mod } }
         if (saved.isEmpty()) return
 
         val dispatcher = player.toDispatcher()
         val amounts = ArrayList<Double>()
-        for ((block, holder) in dispatcher.effectsForHealthSave()) {
+        for ((block, holder) in retained ?: dispatcher.effectsForHealthSave()) {
             for (element in block.effects) {
                 if (element.effect !== EffectBonusHealth) continue
                 val config = element.config.applyHolder(holder, dispatcher)
@@ -58,18 +57,21 @@ internal object PlayerBonusHealth {
         // Finish all reads before changing any modifiers. Do not grant a new effect on logout.
         for ((index, mod) in saved) {
             val amount = amounts.getOrNull(index - 1)
-            if (amount == mod.amount) continue
+            // Higher keys in an online batch belong to newly added effects.
+            if (amount == mod.amount || (retained != null && amount == null)) continue
             attribute.removeModifier(mod)
             if (amount != null) {
                 attribute.addModifier(AttributeModifier(mod.key, amount, mod.operation, EquipmentSlotGroup.ANY))
             }
         }
-        if (!player.isDead) EffectBonusHealth.constrainAttribute(player, attribute.value)
+        if (retained == null && !player.isDead) EffectBonusHealth.constrainAttribute(player, attribute.value)
     }
 
-    fun afterJoin(player: Player, active: List<ProvidedEffectBlock>) {
+    fun count(active: List<ProvidedEffectBlock>) =
+        active.sumOf { block -> block.effect.effects.count { it.effect === EffectBonusHealth } }
+
+    fun afterJoin(player: Player, count: Int) {
         val attribute = player.getAttribute(Attribute.MAX_HEALTH) ?: return
-        val count = active.sumOf { block -> block.effect.effects.count { it.effect === EffectBonusHealth } }
         for (mod in attribute.modifiers) {
             val index = mod.index() ?: continue
             if (index > count) attribute.removeModifier(mod)

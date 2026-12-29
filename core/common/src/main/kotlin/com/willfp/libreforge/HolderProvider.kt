@@ -3,6 +3,9 @@ package com.willfp.libreforge
 import com.github.benmanes.caffeine.cache.Cache
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.willfp.libreforge.effects.EffectBlock
+import com.willfp.libreforge.effects.impl.EffectAddHolder
+import com.willfp.libreforge.effects.impl.EffectAddHolderToVictim
+import com.willfp.libreforge.effects.impl.EffectBonusHealth
 import com.willfp.libreforge.slot.ItemHolderFinder
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
@@ -312,11 +315,16 @@ private val holderCache = Caffeine.newBuilder()
     .expireAfterWrite(4, TimeUnit.SECONDS)
     .build<UUID, Collection<ProvidedHolder>>()
 
-// Quit already disabled the player's effects. Read current sources without publishing
-// a new holder state or sending a second round of holder enable/disable events.
+// Read live sources without publishing new holder state. Timed grants end at quit.
 internal fun Dispatcher<*>.effectsForHealthSave(): List<ProvidedEffectBlock> {
     refreshFunctions.forEach { it.value(this) }
-    return providers.flatMap { it.value.provide(this) }.getProvidedActiveEffects(this)
+    val temporary = EffectAddHolder.getHolders()[uuid]
+    val victim = EffectAddHolderToVictim.getHolders()[uuid]
+    return providers.flatMap { it.value.provide(this) }.filter { source ->
+        val holder = source.holder
+        holder.effects.any { block -> block.effects.any { it.effect === EffectBonusHealth } } &&
+            temporary?.none { it === holder } != false && victim?.none { it === holder } != false
+    }.getProvidedActiveEffects(this)
 }
 
 private fun Dispatcher<*>.computeHolders(): Collection<ProvidedHolder> {
@@ -503,7 +511,8 @@ fun Dispatcher<*>.updateEffects() {
     val added = (after without before).sorted()
     val removed = (before without after).sorted()
 
-    val replacement = BonusHealthReplacement.begin(this, removed, added)
+    val toReload = (after without added).sorted()
+    val replacement = BonusHealthReplacement.begin(this, removed, added, toReload)
     try {
         for ((effect, holder) in removed) {
             effect.disable(this, holder)
@@ -519,8 +528,6 @@ fun Dispatcher<*>.updateEffects() {
     // Reloading is now done by disabling all, then enabling all. Effect#reload is deprecated.
     // Since permanent effects are not allowed in chains, they are always done in the correct
     // order as mixing weights is not a concern.
-    val toReload = (after without added).sorted()
-
     for ((effect, holder) in toReload) {
         effect.disable(this, holder, isReload = true)
     }
