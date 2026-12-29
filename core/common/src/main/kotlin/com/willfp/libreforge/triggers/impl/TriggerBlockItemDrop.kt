@@ -160,9 +160,9 @@ object TriggerBlockItemDrop : Trigger("block_item_drop") {
     // this synchronous drop event, and never retain an entry during delivery.
     private val pendingRewards = ConcurrentHashMap<BlockDropItemEvent, Rewards>()
 
-    // All HIGH collectors have run, but their MONITOR callbacks have not yet
-    // consumed the reservations. An empty list alone proves nothing.
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    // Read HIGH reservations even during a temporary veto. A later listener
+    // may restore the event, so only finishRewards decides whether to pay.
+    @EventHandler(priority = EventPriority.HIGHEST)
     fun checkPickup(event: BlockDropItemEvent) {
         val sources = pendingRewards[event]?.sources ?: return
         if (sources.all { source -> source.handedOff || event.items.any { it === source.entity } }) return
